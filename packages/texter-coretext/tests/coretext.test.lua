@@ -342,3 +342,27 @@ test.skipIf(not coretext or fontPath == nil)("draws a glyph the right way up", f
 	test.greater(rowInk(ink, ink.height - 1), rowInk(ink, 0),
 		"and the bottom of an L has more ink in it than the top")
 end)
+
+test.skipIf(not ok or fontPath == nil)("draws a glyph the same after a taller one", function()
+	local ffi = require("ffi")
+
+	--- Which rows of a glyph have ink in them, and every byte of it.
+	---@param face texter.coretext.Face
+	---@param character string
+	local function drawn(face, character)
+		local ink = face:ink(character:byte(), 40)
+		return ffi.string(assert(ink.pixels), ink.width * ink.height), ink.width, ink.height
+	end
+
+	-- A face keeps the bitmap it draws into, and a bitmap that held a tall glyph is taller than the
+	-- short one drawn after it.
+	local alone, width, height = drawn(assert(coretext.face(assert(fontPath), 0)), "x")
+	local reused = assert(coretext.face(assert(fontPath), 0))
+	drawn(reused, "|")
+	drawn(reused, "W")
+	local after = drawn(reused, "x")
+
+	test.truthy(alone == after, "a short glyph lost rows to the bitmap a taller one was drawn into")
+	test.truthy(alone:sub(1, width):find("[^%z]") ~= nil, "nothing in the top row")
+	test.truthy(alone:sub(width * (height - 1) + 1):find("[^%z]") ~= nil, "nothing in the bottom row")
+end)

@@ -482,12 +482,15 @@ function Face:inkOf(glyph, pixelHeight)
 	end
 
 	local stack = assert(self.stack)
+	-- The first row in memory is the top of the context and a glyph is drawn from its bottom, so a
+	-- glyph shorter than the context is in the last rows of it.
+	local first = pixels + (self.canvasHeight - height) * self.canvasWidth
 
 	if self.canvasWidth == width then
-		ffi.copy(stack, pixels, room)
+		ffi.copy(stack, first, room)
 	else
 		for row = 0, height - 1 do
-			ffi.copy(stack + row * width, pixels + row * self.canvasWidth, width)
+			ffi.copy(stack + row * width, first + row * self.canvasWidth, width)
 		end
 	end
 
