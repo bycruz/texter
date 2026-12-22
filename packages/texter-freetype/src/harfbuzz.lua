@@ -272,15 +272,14 @@ end
 --- One face of a font a caller already holds the bytes of -- an embedded font, or one downloaded --
 --- which is read where it lies rather than copied: the bytes stay the caller's, and so does keeping
 --- them alive for as long as the face is used.
----@param bytes ffi.ptr<ffi.uint8_t> # The first byte of the font
----@param length number
+---@param bytes string
 ---@param index number?
 ---@return ffi.ptr<hb_face_t>? face
 ---@return string? err
-function harfbuzz.faceBytes(bytes, length, index)
+function harfbuzz.faceBytes(bytes, index)
 	local api = assert(library, harfbuzz.why())
 
-	local blob = api.hb_blob_create(ffi.cast("const char *", bytes), length, READONLY, nil, nil)
+	local blob = api.hb_blob_create(ffi.cast("const char *", bytes), #bytes, READONLY, nil, nil)
 
 	if blob == nil then
 		return nil, "the bytes of this font could not be read"

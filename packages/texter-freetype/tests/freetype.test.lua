@@ -645,3 +645,24 @@ test.skipIf(not texter.available() or colrv1Path == nil)("paints an emoji out of
 
 	test.greater(drawn, ink.width * ink.height / 2, "and most of it is drawn rather than left empty")
 end)
+
+test.skipIf(not texter.available() or latinPath == nil)("keeps memory for a glyph once, and a font's bytes once", function()
+	local file = assert(io.open(assert(latinPath), "rb"))
+	local content = file:read("*a")
+
+	file:close()
+	collectgarbage()
+
+	local before = collectgarbage("count")
+	local faces = {}
+
+	for at = 1, 20 do faces[at] = assert(texter.provider.openBytes(content, 0)) end
+
+	collectgarbage()
+
+	local grown = collectgarbage("count") - before
+
+	test.less(grown, 20 * 16, "a face is a handle and its name")
+	test.greater(assert(faces[1]):ink(0x41, 18).width, 0)
+	test.greater(assert(faces[20]):ink(0x41, 40).height, assert(faces[1]):ink(0x41, 18).height, "and each draws at its own size")
+end)

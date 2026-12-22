@@ -170,10 +170,29 @@ local PIXEL_BYTES = {
 	[PIXEL_MODE_BGRA] = 4,
 }
 
--- What of one glyph's ink is copied at a time, kept rather than made again: a glyph is a few hundred
--- bytes and the caller copies what it is handed before asking for the next. It grows to hold a
--- bigger glyph rather than refusing it: an emoji of a colour font is four bytes a pixel of one.
-local STACK = 1 << 16
+--- Memory one glyph's ink is copied into, kept rather than made again: a glyph is a few hundred bytes
+--- and the caller copies what it is handed before asking for the next. It grows to hold a bigger glyph
+--- rather than refusing it: an emoji of a colour font is four bytes a pixel of one.
+---@class texter.freetype.Room
+---@field bytes number
+---@field pixels ffi.array<ffi.uint8_t>
+
+--- One for every face, since a screen opens a dozen of them and draws a glyph at a time: what a glyph
+--- is drawn into, and what a strike of another size is scaled into.
+local drawn = { bytes = 0 } --[[@as texter.freetype.Room]]
+local scaled = { bytes = 0 } --[[@as texter.freetype.Room]]
+
+---@param room texter.freetype.Room
+---@param bytes number
+---@return ffi.array<ffi.uint8_t>
+local function pixelsFor(room, bytes)
+	if bytes > room.bytes then
+		room.bytes = math.max(bytes, room.bytes * 2, 4096)
+		room.pixels = ffi.new("unsigned char[?]", room.bytes)
+	end
+
+	return room.pixels
+end
 
 local freetype = {}
 
@@ -217,16 +236,11 @@ end
 ---@field path string
 ---@field index number
 ---@field handle FT_Face
----@field data string? # The font's bytes, where it was read from memory rather than from `path`
----@field buffer ffi.array<ffi.uint8_t>? # Those bytes in memory FreeType reads, which has to outlive the face
+---@field data string? # The font's bytes, where it was read from memory rather than from `path`: FreeType reads them where they are, so they have to outlive the face
 ---@field strikeScale number? # What a fixed-size strike is scaled by to reach the asked pixel height
----@field scaledRoom number? # How much room the scaled copy of a strike holds
----@field scaledStack ffi.array<ffi.uint8_t>?
 ---@field family string? # What the font calls itself, where it says
 ---@field style string?
 ---@field private height number # The pixel height the face is at, which is what it is not asked twice
----@field private room number # How many pixels the ink buffer holds, grown as glyphs need
----@field private stack ffi.array<ffi.uint8_t>
 local Face = {}
 Face.__index = Face
 
@@ -300,22 +314,18 @@ function freetype.em(handle, pixelHeight)
 end
 
 --- A face from a handle FreeType has already made: the names it calls itself, the character map a
---- codepoint is looked up in, and the buffers an ink is copied through.
+--- codepoint is looked up in.
 ---@param handle FT_Face
 ---@param path string
 ---@param index number?
 ---@param data string?
----@param buffer ffi.array<ffi.uint8_t>?
-local function fromHandle(handle, path, index, data, buffer)
+local function fromHandle(handle, path, index, data)
 	local face = setmetatable({
 		path = path,
 		index = index or 0,
 		handle = handle,
 		data = data,
-		buffer = buffer,
 		height = 0,
-		room = STACK,
-		stack = ffi.new("unsigned char[?]", STACK),
 	}, Face)
 
 	local names = handle
@@ -357,8 +367,8 @@ function freetype.open(path, index)
 	return fromHandle(handle[0], path, index)
 end
 
---- A face from the bytes of a font rather than from a file: FreeType reads the buffer for as long
---- as the face lives, so the buffer is kept on the face.
+--- A face from the bytes of a font rather than from a file: FreeType reads them for as long as
+--- the face lives, so the string is kept on the face. A Lua string is never moved.
 ---@param content string
 ---@param index number?
 ---@return texter.freetype.Face? face
@@ -368,18 +378,15 @@ function freetype.openBytes(content, index)
 		return nil, freetype.why()
 	end
 
-	local buffer = ffi.new("unsigned char[?]", #content)
-	ffi.copy(buffer, content, #content)
-
 	local api = assert(library, freetype.why())
 	local handle = ffi.new("FT_Face[1]")
-	local failure = api.FT_New_Memory_Face(instance(), buffer, #content, index or 0, handle)
+	local failure = api.FT_New_Memory_Face(instance(), ffi.cast("const unsigned char *", content), #content, index or 0, handle)
 
 	if failure ~= 0 or handle[0] == nil then
 		return nil, string.format("the embedded font is not a font FreeType can read (error %d)", failure)
 	end
 
-	return fromHandle(handle[0], "<memory>", index, content, buffer)
+	return fromHandle(handle[0], "<memory>", index, content)
 end
 
 --- Puts the face at the em a pixel height comes to, in sixty-fourths of a pixel: a size rounded to
@@ -601,15 +608,8 @@ function Face:inkOf(glyph, pixelHeight)
 		return NOTHING
 	end
 
-	local room = width * height * bytes
-
-	if room > self.room then
-		self.room = room
-		self.stack = ffi.new("unsigned char[?]", self.room)
-	end
-
-	local colour = freetype.pixels(mode, bitmap.buffer, tonumber(bitmap.pitch), width, height, self.stack)
-	local pixels = self.stack
+	local pixels = pixelsFor(drawn, width * height * bytes)
+	local colour = freetype.pixels(mode, bitmap.buffer, tonumber(bitmap.pitch), width, height, pixels)
 	local left = tonumber(slot.bitmap_left)
 	local top = -tonumber(slot.bitmap_top)
 
@@ -618,19 +618,14 @@ function Face:inkOf(glyph, pixelHeight)
 	if self.strikeScale ~= nil and self.strikeScale ~= 1 then
 		local scaledWidth = math.max(1, math.floor(width * self.strikeScale + 0.5))
 		local scaledHeight = math.max(1, math.floor(height * self.strikeScale + 0.5))
-		local room = scaledWidth * scaledHeight * bytes
+		local into = pixelsFor(scaled, scaledWidth * scaledHeight * bytes)
 
-		if room > (self.scaledRoom or 0) then
-			self.scaledRoom = room
-			self.scaledStack = ffi.new("unsigned char[?]", room)
-		end
-
-		scalePixels(bytes, pixels, width, height, scaledWidth, scaledHeight, assert(self.scaledStack))
+		scalePixels(bytes, pixels, width, height, scaledWidth, scaledHeight, into)
 
 		width, height = scaledWidth, scaledHeight
 		left = math.floor(left * self.strikeScale + 0.5)
 		top = math.floor(top * self.strikeScale + 0.5)
-		pixels = self.scaledStack
+		pixels = into
 	end
 
 	-- Where the ink sits: FreeType says how far the top of the bitmap is above the baseline, and
@@ -645,8 +640,8 @@ function Face:inkOf(glyph, pixelHeight)
 	}
 end
 
---- The picture of a glyph a font draws as a graph of its own, painted into the buffer this face
---- keeps: what a colour glyph of the newest kind is, and what FreeType hands over unpainted.
+--- The picture of a glyph a font draws as a graph of its own, painted into the memory every
+--- glyph is: what a colour glyph of the newest kind is, and what FreeType hands over unpainted.
 ---@param glyph number
 ---@param pixelHeight number
 ---@return texter.Ink
@@ -658,14 +653,9 @@ function Face:paintOf(glyph, pixelHeight)
 		return NOTHING
 	end
 
-	local room = width * height * 4
+	local pixels = pixelsFor(drawn, width * height * 4)
 
-	if room > self.room then
-		self.room = room
-		self.stack = ffi.new("unsigned char[?]", self.room)
-	end
-
-	if not paint.into(api, self.handle, glyph, self.stack, left, top, width, height) then
+	if not paint.into(api, self.handle, glyph, pixels, left, top, width, height) then
 		return NOTHING
 	end
 
@@ -676,7 +666,7 @@ function Face:paintOf(glyph, pixelHeight)
 		height = height,
 		left = left,
 		top = -top,
-		pixels = self.stack,
+		pixels = pixels,
 		colour = true,
 	}
 end
@@ -689,7 +679,7 @@ function Face:ink(codepoint, pixelHeight)
 	return self:inkOf(self:glyphFor(codepoint, pixelHeight), pixelHeight)
 end
 
---- What was handed out is this face's own buffer, which the next glyph is written into: a caller
+--- What was handed out is memory the next glyph of any face is written into: a caller
 --- that keeps ink keeps it by copying it, and one that draws it does so before asking for more.
 ---@param _ink texter.Ink
 function Face:freeInk(_ink)

@@ -96,7 +96,7 @@ local function shaperOf(face)
 	if face.data ~= nil then
 		-- The bytes FreeType reads a memory face from are the face's own and stay with it, so
 		-- HarfBuzz reads those rather than a second copy of them.
-		handle, err = harfbuzz.faceBytes(assert(face.buffer), #face.data, face.index)
+		handle, err = harfbuzz.faceBytes(face.data, face.index)
 	else
 		handle, err = harfbuzz.face(face.path, face.index)
 	end
