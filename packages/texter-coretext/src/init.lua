@@ -454,10 +454,15 @@ function Face:inkOf(glyph, pixelHeight)
 	coreText.CTFontGetBoundingRectsForGlyphs(font, ORIENTATION_DEFAULT, glyphs, rects, 1)
 
 	local bounds = rects[0]
-	local width = math.ceil(tonumber(bounds.size.width))
-	local height = math.ceil(tonumber(bounds.size.height))
+	-- The whole pixels the glyph's box touches. The glyph stays where it is among them: moved so that its own
+	-- box starts on one, every letter would be off the line by a part of a pixel of its own, and a "u" with
+	-- a little below the line would stand lower than the letters beside it.
+	local left = math.floor(tonumber(bounds.origin.x))
+	local bottom = math.floor(tonumber(bounds.origin.y))
+	local width = math.ceil(tonumber(bounds.origin.x) + tonumber(bounds.size.width)) - left
+	local height = math.ceil(tonumber(bounds.origin.y) + tonumber(bounds.size.height)) - bottom
 
-	if width <= 0 or height <= 0 then
+	if tonumber(bounds.size.width) <= 0 or tonumber(bounds.size.height) <= 0 then
 		return NOTHING
 	end
 
@@ -468,7 +473,7 @@ function Face:inkOf(glyph, pixelHeight)
 	ffi.fill(pixels, self.canvasWidth * self.canvasHeight, 0)
 
 	-- A bitmap context is bottom up and a glyph is drawn from the baseline: the origin is put where
-	-- the glyph's own box starts, which is what the bounding rectangle says, and the y is turned
+	-- the pixels the glyph is in start, and the y is turned
 	-- around so that what is drawn is the right way up in the bitmap. What is drawn moves the
 	-- context's own origin, so the state goes back the way it was drawn in.
 	local positions = ffi.new("CGPoint[1]")
@@ -476,7 +481,7 @@ function Face:inkOf(glyph, pixelHeight)
 	positions[0].x, positions[0].y = 0, 0
 
 	coreGraphics.CGContextSaveGState(context)
-	coreGraphics.CGContextTranslateCTM(context, -tonumber(bounds.origin.x), -tonumber(bounds.origin.y))
+	coreGraphics.CGContextTranslateCTM(context, -left, -bottom)
 	coreText.CTFontDrawGlyphs(font, glyphs, positions, 1, context)
 	coreGraphics.CGContextRestoreGState(context)
 
@@ -505,8 +510,8 @@ function Face:inkOf(glyph, pixelHeight)
 	return {
 		width = width,
 		height = height,
-		left = math.floor(tonumber(bounds.origin.x)),
-		top = -math.floor(tonumber(bounds.origin.y) + tonumber(bounds.size.height)),
+		left = left,
+		top = -(bottom + height),
 		pixels = stack,
 	}
 end
