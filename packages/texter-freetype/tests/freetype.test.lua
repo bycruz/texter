@@ -443,6 +443,40 @@ test.skipIf(not texter.available() or colourPath == nil)("draws a glyph a font h
 	test.falsy(ink.colour, "and it is coverage")
 end)
 
+-- A font of a script is tens of megabytes, and each weight of it mapped apart is counted as memory of the
+-- process again.
+test.it("maps a font file once however many faces are opened from it", function()
+	local path = nil
+	for _, candidate in ipairs(LATIN) do
+		local file = io.open(candidate, "rb")
+		if file ~= nil then
+			file:close()
+			path = path or candidate
+		end
+	end
+	local maps = io.open("/proc/self/maps", "r")
+	if maps == nil or path == nil then return end
+	maps:close()
+
+	-- What the tests before this one mapped and let go of.
+	collectgarbage()
+	collectgarbage()
+
+	local held = {}
+	for index = 1, 3 do
+		local face = assert(texter.face(path, 0))
+		texter.shape(face, "A line", 16)
+		held[index] = face
+	end
+
+	local count = 0
+	for line in assert(io.open("/proc/self/maps", "r")):lines() do
+		if line:find(path, 1, true) ~= nil then count += 1 end
+	end
+	test.equal(count, 1)
+	test.equal(#held, 3)
+end)
+
 test.it("reads a bitmap a pixel at a time, whatever the pixels are", function()
 	local ffi = require("ffi")
 	local freetype = require("texter-freetype.freetype")

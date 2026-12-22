@@ -70,6 +70,7 @@ ffi.cdef [[
 	hb_blob_t *hb_blob_create(const char *data, unsigned int length, int mode, void *user_data, void *destroy);
 	hb_blob_t *hb_blob_create_from_file(const char *file_name);
 	unsigned int hb_blob_get_length(hb_blob_t *blob);
+	const char *hb_blob_get_data(hb_blob_t *blob, unsigned int *length);
 	void hb_blob_destroy(hb_blob_t *blob);
 	hb_face_t *hb_face_create(hb_blob_t *blob, unsigned int index);
 	void hb_face_destroy(hb_face_t *face);
@@ -225,6 +226,45 @@ local function blobOfFile(api, path)
 	return blob
 end
 
+-- The files mapped, by path, held weakly like the faces: what FreeType draws a font from and what
+-- HarfBuzz shapes it from are then the same mapping, whatever weights of it a screen draws in.
+---@type table<string, texter.harfbuzz.Mapping>
+local mappings = setmetatable({}, { __mode = "v" })
+
+-- What each face was made from. The face keeps the file mapped by itself, and this is what lets the next
+-- reader of the file find that mapping for as long as it does.
+---@type table<ffi.ptr<hb_face_t>, texter.harfbuzz.Mapping>
+local mappingOf = setmetatable({}, { __mode = "k" })
+
+--- A font file, mapped for as long as this is held.
+---@class texter.harfbuzz.Mapping
+---@field blob ffi.ptr<hb_blob_t>
+---@field data ffi.ptr<ffi.uint8_t>
+---@field length number
+
+--- The one mapping of a font file, for a reader that takes a font as memory.
+---@param path string
+---@return texter.harfbuzz.Mapping? mapping # Nothing where the file cannot be read, or this HarfBuzz maps none
+function harfbuzz.mapping(path)
+	local known = mappings[path]
+	if known ~= nil then return known end
+
+	local api = library
+	if api == nil or not pcall(function() return api.hb_blob_create_from_file end) then return nil end
+
+	local blob = blobOfFile(api, path)
+	if blob == nil then return nil end
+
+	local mapping = {
+		blob = ffi.gc(blob, api.hb_blob_destroy),
+		data = ffi.cast("uint8_t *", api.hb_blob_get_data(blob, nil)),
+		length = tonumber(api.hb_blob_get_length(blob)),
+	}
+	mappings[path] = mapping
+
+	return mapping
+end
+
 --- One face of a font file, which is what the shaped fonts of it read their tables out of. What it
 --- reads is the file's own mapping rather than a string of it in Lua: a font is tens of megabytes of
 --- tables a line reads a few of, and a copy of the whole file for each size a face is shaped at is
@@ -249,6 +289,15 @@ function harfbuzz.face(path, index)
 
 	if known ~= nil then
 		return known
+	end
+
+	-- The mapping keeps its reference and the face takes one of its own.
+	local mapping = harfbuzz.mapping(path)
+	if mapping ~= nil then
+		local face = ffi.gc(api.hb_face_create(mapping.blob, index or 0), destroyFace)
+		faces[key], mappingOf[face] = face, mapping
+
+		return face
 	end
 
 	local blob = blobOfFile(api, path)
