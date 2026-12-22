@@ -453,6 +453,14 @@ function Face:hasGlyph(codepoint)
 	return library.FT_Get_Char_Index(self.handle, codepoint) ~= 0
 end
 
+--- How large the em is for a line this tall, in pixels: what says how large the letters are, which
+--- is what a caller matches two fonts by.
+---@param pixelHeight number
+---@return number
+function Face:em(pixelHeight)
+	return freetype.em(self.handle, pixelHeight)
+end
+
 --- How tall a line of this font is at a size, in pixels: what it reaches above the baseline, what
 --- it goes below it, and the gap it asks for between two lines of itself.
 ---@param pixelHeight number

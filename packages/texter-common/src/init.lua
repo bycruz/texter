@@ -24,6 +24,7 @@
 ---@field tag fun(self: texter.common.Bytes, at: number): string # The four bytes there, as a tag
 ---@field slice fun(self: texter.common.Bytes, at: number, length: number): string
 
+---@field em (fun(self: texter.Face, pixelHeight: number): number)? # How large the em of a line this tall is
 local cmap = require("texter-common.cmap")
 local sfnt = require("texter-common.sfnt")
 local utf8 = require("texter-common.utf8")

@@ -571,6 +571,14 @@ function Face:hasGlyph(codepoint)
 	return self:glyphFor(codepoint) ~= 0
 end
 
+--- How large the em is for a line this tall, in pixels: what says how large the letters are, which
+--- is what a caller matches two fonts by.
+---@param pixelHeight number
+---@return number
+function Face:em(pixelHeight)
+	return emOf(self, pixelHeight)
+end
+
 --- How tall a line of this font is at a size, in pixels: what it reaches above the baseline, what
 --- it goes below it (as a negative number), and the gap it asks for between two lines of itself.
 ---@param pixelHeight number

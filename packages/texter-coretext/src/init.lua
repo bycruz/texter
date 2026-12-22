@@ -357,6 +357,14 @@ function Face:font(pixelHeight)
 	return assert(self.fonts[key])
 end
 
+--- How large the em is for a line this tall, in pixels: what says how large the letters are, which
+--- is what a caller matches two fonts by.
+---@param pixelHeight number
+---@return number
+function Face:em(pixelHeight)
+	return pixelHeight * self.scale
+end
+
 ---@param pixelHeight number
 ---@return number ascent
 ---@return number descent
