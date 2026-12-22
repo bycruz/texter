@@ -146,3 +146,42 @@ test.it("reads no family out of what is not a font", function()
 	test.equal(sfnt.family("this is not a font at all, it is a sentence"), nil)
 	test.equal(sfnt.family(string.rep("\0", 64)), nil)
 end)
+
+--- A font of nothing but its names and its weight, which is all that is read here.
+---@param names { [1]: number, [2]: string }[] # The number of a name, and the name
+---@param weight number
+---@param selection number
+---@return string
+local function named(names, weight, selection)
+	---@param value number
+	local function two(value) return string.char(math.floor(value / 256), value % 256) end
+	---@param value number
+	local function four(value) return two(math.floor(value / 65536)) .. two(value % 65536) end
+	local records, strings = "", ""
+	for _, name in ipairs(names) do
+		local text = name[2]:gsub(".", "\0%0")
+		records = records .. two(3) .. two(1) .. two(0x409) .. two(name[1]) .. two(#text) .. two(#strings)
+		strings = strings .. text
+	end
+	local name = two(0) .. two(#names) .. two(6 + #records) .. records .. strings
+	local os2 = two(4) .. two(0) .. two(weight) .. ("\0"):rep(56) .. two(selection) .. ("\0"):rep(32)
+	local start = 12 + 2 * 16
+	return "\0\1\0\0" .. two(2) .. ("\0"):rep(6)
+		.. "OS/2" .. four(0) .. four(start) .. four(#os2)
+		.. "name" .. four(0) .. four(start + #os2) .. four(#name) .. os2 .. name
+end
+
+test.it("reads what GDI calls a font, which is not its family where that has more than four faces", function()
+	local semibold = named({ { 1, "Quicksand SemiBold" }, { 2, "Regular" }, { 16, "Quicksand" }, { 17, "SemiBold" } }, 600, 64)
+	test.equal(sfnt.family(semibold), "Quicksand")
+	local family, weight, italic = sfnt.gdi(semibold)
+	test.equal(family, "Quicksand SemiBold")
+	test.equal(weight, 600)
+	test.equal(italic, false)
+
+	family, weight, italic = sfnt.gdi(named({ { 1, "Arial" }, { 2, "Bold Italic" } }, 700, 33))
+	test.equal(family, "Arial")
+	test.equal(weight, 700)
+	test.equal(italic, true)
+	test.equal(sfnt.gdi("this is not a font at all, it is a sentence"), nil)
+end)

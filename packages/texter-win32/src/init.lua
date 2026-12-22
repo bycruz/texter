@@ -392,14 +392,16 @@ local win32 = {}
 ---@class texter.win32.Face: texter.Face
 ---@field path string
 ---@field index number
----@field family string
+---@field family string # What GDI calls it, which `sfnt.gdi` reads
+---@field weight number
+---@field italic boolean
 ---@field data string? # The font's bytes, where it was registered from memory rather than from `path`
 ---@field buffer ffi.array<ffi.uint8_t>? # Those bytes where the system reads them, kept for as long as the face
 ---@field memory HANDLE? # What AddFontMemResourceEx answered, kept for as long as the face
 ---@field context HDC # A device context with the font selected into it, kept
 ---@field font HANDLE? # The font the face is set at, made by `size`
 ---@field height number
----@field em number # The character height the font selected now was made at: what DirectWrite draws a glyph at
+---@field drawnEm number # The character height the font selected now was made at: what DirectWrite draws a glyph at
 ---@field direct ffi.ptr<IDWriteFontFace>|false? # The IDWriteFontFace of this family, made once; false where there is none to make
 ---@field stack ffi.array<ffi.uint8_t> # Where a glyph's ink is copied, kept
 ---@field room number # How many pixels that stack holds, grown as glyphs need
@@ -580,24 +582,28 @@ end
 
 --- A face of a family GDI has already been given, whether from a file or from memory.
 ---@param family string
+---@param weight number
+---@param italic boolean
 ---@param path string
 ---@param index number?
 ---@param memory HANDLE?
 ---@param data string?
 ---@param buffer ffi.array<ffi.uint8_t>?
 ---@return texter.win32.Face
-local function fromFamily(family, path, index, memory, data, buffer)
+local function fromFamily(family, weight, italic, path, index, memory, data, buffer)
 	local face = setmetatable({
 		path = path,
 		index = index or 0,
 		family = family,
+		weight = weight,
+		italic = italic,
 		data = data,
 		buffer = buffer,
 		memory = memory,
 		context = gdi.CreateCompatibleDC(nil),
 		font = nil,
 		height = 0,
-		em = 0,
+		drawnEm = 0,
 		direct = nil,
 		stack = ffi.new("unsigned char[?]", 1 << 16),
 		room = 1 << 16,
@@ -638,7 +644,7 @@ function win32.face(path, index)
 
 	---@cast content string
 
-	local family = sfnt.family(content)
+	local family, weight, italic = sfnt.gdi(content)
 
 	if family == nil then
 		return nil, path .. " says no family name, so GDI cannot be asked for it"
@@ -652,7 +658,7 @@ function win32.face(path, index)
 
 	---@cast family string
 
-	return fromFamily(family, path, index)
+	return fromFamily(family, weight, italic, path, index)
 end
 
 --- Reads a font from its bytes: Windows registers the buffer with the process and the properties
@@ -662,7 +668,7 @@ end
 ---@return texter.win32.Face? face
 ---@return string? err
 function win32.faceBytes(content, index)
-	local family = sfnt.family(content)
+	local family, weight, italic = sfnt.gdi(content)
 
 	if family == nil then
 		return nil, "the embedded font says no family name, so GDI cannot be asked for it"
@@ -680,7 +686,7 @@ function win32.faceBytes(content, index)
 
 	---@cast family string
 
-	return fromFamily(family, "<memory>", index, memory, content, buffer)
+	return fromFamily(family, weight, italic, "<memory>", index, memory, content, buffer)
 end
 
 --- One font of this family, at the character height GDI is asked for: a negative height is what
@@ -692,12 +698,16 @@ function Face:make(height)
 	local wideFamily = wide(self.family)
 
 	description.lfHeight = -height
+	description.lfWeight = self.weight
+	description.lfItalic = self.italic and 1 or 0
 	description.lfCharSet = DEFAULT_CHARSET
 	description.lfOutPrecision = OUT_TT_PRECIS
 	description.lfClipPrecision = CLIP_DEFAULT_PRECIS
 	description.lfQuality = ANTIALIASED_QUALITY
 	description.lfPitchAndFamily = FF_DONTCARE
-	ffi.copy(description.lfFaceName, wideFamily, (#self.family + 1) * 2)
+	--- The cdef array field is written as a pointer: its address is where the face name starts.
+	--- It holds thirty-one characters and the nought after them.
+	ffi.copy(ffi.cast("WCHAR *", description.lfFaceName), wideFamily, math.min(#self.family + 1, 31) * 2)
 
 	local font = gdi.CreateFontIndirectW(description)
 
@@ -794,7 +804,7 @@ function Face:size(pixelHeight)
 	-- The height GDI was asked for is the font's em in pixels, and an em is what DirectWrite draws a
 	-- glyph at: what it is handed is this, rather than the height of a line, which is what a caller
 	-- of this asks for.
-	self.em = chosen
+	self.drawnEm = chosen
 end
 
 --- What Uniscribe has kept of the font this face had selected, given back.
@@ -860,6 +870,16 @@ function Face:glyphFor(codepoint)
 	end
 
 	return glyphs[0]
+end
+
+--- How large the em is for a line this tall, in pixels: what says how large the letters are, which
+--- is what a caller matches two fonts by.
+---@param pixelHeight number
+---@return number
+function Face:em(pixelHeight)
+	self:size(pixelHeight)
+
+	return self.drawnEm
 end
 
 ---@param pixelHeight number
@@ -999,7 +1019,7 @@ function Face:coloured(glyph, dwriteFace, offset)
 	local factoryVtbl = assert(factory.vtbl)
 	local translate = assert(factoryVtbl.TranslateColorGlyphRun)
 	glyphRun.fontFace = dwriteFace
-	glyphRun.fontEmSize = self.em
+	glyphRun.fontEmSize = self.drawnEm
 	glyphIndex[0] = glyph
 
 	colourOut[0] = nil
@@ -1117,7 +1137,7 @@ function Face:drawn(glyph, dwriteFace, offset)
 	end
 
 	glyphRun.fontFace = dwriteFace
-	glyphRun.fontEmSize = self.em
+	glyphRun.fontEmSize = self.drawnEm
 	glyphIndex[0] = glyph
 
 	local factory = assert(direct.factory)

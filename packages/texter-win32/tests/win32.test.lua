@@ -511,3 +511,11 @@ test.skipIf(not win32 or fontPath == nil)("draws a glyph the right way up", func
 	test.greater(rowInk(ink, ink.height - 1), rowInk(ink, 0),
 		"and the bottom of an L has more ink in it than the top")
 end)
+
+test.skipIf(not ok or fontPath == nil)("says how large the em of a line is", function()
+	local face = assert(win32.face(assert(fontPath), 0))
+	local small, large = face:em(20), face:em(40)
+
+	test.greater(small, 0, "an em has a size")
+	test.greater(large, small, "and a taller line has a larger one")
+end)

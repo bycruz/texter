@@ -184,4 +184,40 @@ function sfnt.family(content)
 	return family
 end
 
+--- What GDI knows a font file by, which is not what the file calls its family. GDI has families of four
+--- faces at the most, a regular, a bold and their italics, so a semibold is a family of its own there:
+--- "Quicksand SemiBold" and not "Quicksand", which it has never heard of, and it draws in some other font
+--- without a word when it is asked for one. The weight and the slant pick the face of the four.
+---@param content string | texter.common.Bytes
+---@return string? family
+---@return number weight
+---@return boolean italic
+function sfnt.gdi(content)
+	local names = tableAt(content, "name")
+	local family = nil
+
+	if names ~= nil and u16(content, names) <= 1 then
+		local strings = names + u16(content, names + 4)
+
+		for index = 0, math.min(u16(content, names + 2), 512) - 1 do
+			local record = names + 6 + index * 12
+			local length = u16(content, record + 8)
+			local at = strings + u16(content, record + 10)
+
+			if u16(content, record) == 3 and u16(content, record + 6) == 1 and at + length <= lengthOf(content) then
+				family = utf16ToUtf8(sliceOf(content, at, length))
+				break
+			end
+		end
+	end
+
+	local os2 = tableAt(content, "OS/2")
+
+	if os2 == nil or os2 + 64 > lengthOf(content) then
+		return family or sfnt.family(content), 400, false
+	end
+
+	return family or sfnt.family(content), u16(content, os2 + 4), u16(content, os2 + 62) % 2 == 1
+end
+
 return sfnt
