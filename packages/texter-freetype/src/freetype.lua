@@ -127,8 +127,8 @@ ffi.cdef [[
 	int FT_Load_Glyph(FT_Face face, unsigned int index, int32_t flags);
 	int FT_Load_Sfnt_Table(FT_Face face, unsigned long tag, long offset, unsigned char *buffer, unsigned long *length);
 	int FT_Render_Glyph(FT_GlyphSlot slot, unsigned int mode);
-	int FT_Outline_Transform(const FT_Outline *outline, const void *matrix);
-	int FT_Outline_Translate(const FT_Outline *outline, long x, long y);
+	void FT_Outline_Transform(const FT_Outline *outline, const void *matrix);
+	void FT_Outline_Translate(const FT_Outline *outline, long x, long y);
 ]]
 
 -- What the libraries are called, in the order they are tried: a machine with the development

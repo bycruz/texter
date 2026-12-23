@@ -15,7 +15,8 @@
 		"android": ["texter-android"],
 		"windows": ["texter-win32"],
 		"macos": ["texter-coretext"],
-		"ios": ["texter-coretext"]
+		"ios": ["texter-coretext"],
+		"web": ["texter-freetype"]
 	},
 	"devDependencies": {
 		"lde-test": {

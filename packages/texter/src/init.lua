@@ -143,7 +143,9 @@ local BACKENDS = {
 local texter = {}
 
 -- Android's LuaJIT reports Linux; `jit.android` is what says it is a phone.
-local name = rawget(jit, "android") == true and "texter-android" or BACKENDS[ffi.os]
+-- A program on the web has FreeType and HarfBuzz linked into it.
+local name = rawget(jit, "android") == true and "texter-android"
+	or (jit.arch == "wasm32" and "texter-freetype" or BACKENDS[ffi.os])
 local reason = nil
 
 ---@type texter.Backend?
