@@ -120,6 +120,13 @@ end
 ---@return texter.freetype.Face? face
 ---@return string? err
 function texter.face(path, index)
+	local mapping = harfbuzz.mapping(path)
+	local face = mapping ~= nil and freetype.openMapping(mapping, path, index) or nil
+
+	if face ~= nil then
+		return face
+	end
+
 	return freetype.open(path, index)
 end
 
@@ -277,7 +284,7 @@ end
 ---@return texter.freetype.Face? face
 ---@return string? err
 local function providerOpen(path, index)
-	return freetype.open(path, index)
+	return texter.face(path, index)
 end
 
 ---@param content string

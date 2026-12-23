@@ -236,6 +236,7 @@ end
 ---@field path string
 ---@field index number
 ---@field handle FT_Face
+---@field mapping texter.harfbuzz.Mapping? # The file as it is mapped, where that is what FreeType reads: it has to outlive the face too
 ---@field data string? # The font's bytes, where it was read from memory rather than from `path`: FreeType reads them where they are, so they have to outlive the face
 ---@field strikeScale number? # What a fixed-size strike is scaled by to reach the asked pixel height
 ---@field family string? # What the font calls itself, where it says
@@ -365,6 +366,27 @@ function freetype.open(path, index)
 	end
 
 	return fromHandle(handle[0], path, index)
+end
+
+--- A face from a font file that is mapped already, which FreeType reads where it is rather than mapping
+--- the file once more for each weight a screen draws in.
+---@param mapping texter.harfbuzz.Mapping
+---@param path string
+---@param index number?
+---@return texter.freetype.Face? face # Nothing where FreeType wants to open the file itself
+function freetype.openMapping(mapping, path, index)
+	local api = library
+	if api == nil then return nil end
+
+	local handle = ffi.new("FT_Face[1]")
+	local failure = api.FT_New_Memory_Face(instance(), mapping.data, mapping.length, index or 0, handle)
+
+	if failure ~= 0 or handle[0] == nil then return nil end
+
+	local face = fromHandle(handle[0], path, index)
+	face.mapping = mapping
+
+	return face
 end
 
 --- A face from the bytes of a font rather than from a file: FreeType reads them for as long as
