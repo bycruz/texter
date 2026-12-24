@@ -31,6 +31,10 @@ None of that is written here, and none of it is a package a caller has to find: 
 | android | `texter-android` | the app framework's `Font`, `TextRunShaper` and `Canvas.drawGlyphs` through JNI, ICU bidi (API 31+) |
 | windows | `texter-win32` | Uniscribe (`usp10`) and GDI (`gdi32`) |
 | macOS | `texter-coretext` | CoreText and CoreGraphics |
+| web | `texter-freetype` | FreeType, HarfBuzz and FriBidi, which are built and linked into the app |
+
+A page cannot read the fonts of the machine, so an app for the web brings its own: name the file in `web.files` of
+`lde.json`, and open it with `texter.face("fonts/Some.ttf")`.
 
 The backend is picked by the platform and pulled in by the feature that platform turns on, which is
 what `packages/texter/lde.json` says and what lde does with it:
@@ -40,7 +44,8 @@ what `packages/texter/lde.json` says and what lde does with it:
 	"linux": ["texter-freetype"],
 	"android": ["texter-android"],
 	"windows": ["texter-win32"],
-	"macos": ["texter-coretext"]
+	"macos": ["texter-coretext"],
+	"web": ["texter-freetype"]
 }
 ```
 
