@@ -142,9 +142,15 @@ local BACKENDS = {
 
 local texter = {}
 
--- Android's LuaJIT reports Linux; `jit.android` is what says it is a phone.
+-- Android's LuaJIT reports Linux; `jit.android` is what says it is a phone. A program in Termux is on
+-- a phone, too, but it is no app and has no JVM: there it has the libraries of Termux, as on linux.
 -- A program on the web has FreeType and HarfBuzz linked into it.
-local name = rawget(jit, "android") == true and "texter-android"
+local isAndroidApp = false
+if rawget(jit, "android") == true then
+	local ok, android = pcall(require, "androidapi")
+	isAndroidApp = ok and android.isAndroid
+end
+local name = isAndroidApp and "texter-android"
 	or (jit.arch == "wasm32" and "texter-freetype" or BACKENDS[ffi.os])
 local reason = nil
 

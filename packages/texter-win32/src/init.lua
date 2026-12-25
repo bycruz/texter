@@ -512,6 +512,10 @@ local out = ffi.new("WORD[0]")
 ---@type ffi.array<WORD>
 local clusters = ffi.new("WORD[0]")
 
+--- Which character each glyph of a run came from, turned around from `clusters`.
+---@type ffi.array<ffi.int>
+local sources = ffi.new("int[0]")
+
 ---@type ffi.array<SCRIPT_VISATTR>
 local attributes = ffi.new("SCRIPT_VISATTR[0]")
 
@@ -575,9 +579,31 @@ local function grow(units, glyphs)
 	items = ffi.new("SCRIPT_ITEM[?]", room + 1)
 	out = ffi.new("WORD[?]", room * 3 + 16)
 	clusters = ffi.new("WORD[?]", room)
+	sources = ffi.new("int[?]", room)
 	attributes = ffi.new("SCRIPT_VISATTR[?]", room)
 	advances = ffi.new("int[?]", room)
 	offsets = ffi.new("GOFFSET[?]", room)
+end
+
+--- Fills `sources`. Uniscribe answers the other way round: for each character, the glyph its cluster
+--- starts at, which is the rightmost one of it in a run drawn from the right. The two only look alike
+--- where every character is one glyph. A font which draws the dots of a letter as glyphs of their own
+--- has more glyphs than characters, and a ligature fewer.
+---@param characters number
+---@param glyphs number
+---@param fromRight boolean whether the glyphs are in the order they are drawn in, of a run which reads the other way
+local function findSources(characters, glyphs, fromRight)
+	for glyph = 0, glyphs - 1 do sources[glyph] = -1 end
+	-- Of the characters which share a cluster, the first is the one it is counted from.
+	for character = characters - 1, 0, -1 do sources[clusters[character]] = character end
+
+	local first, last, step = 0, glyphs - 1, 1
+	if fromRight then first, last, step = last, first, -1 end
+	local source = 0
+	for glyph = first, last, step do
+		if sources[glyph] < 0 then sources[glyph] = source end
+		source = sources[glyph]
+	end
 end
 
 --- A face of a family GDI has already been given, whether from a file or from memory.
@@ -1370,6 +1396,7 @@ function win32.shape(face, text, pixelHeight, _opts)
 				out, clusters, attributes, shaped)
 
 			assert(result == 0 or result == E_GLYPH_MISSING, "Uniscribe could not shape a run of " .. text)
+			findSources(length, shaped[0], rtl and not logical)
 
 			local abc = ffi.new("ABC[1]")
 
@@ -1405,7 +1432,7 @@ function win32.shape(face, text, pixelHeight, _opts)
 
 					glyphs[#glyphs + 1] = {
 						glyph = out[step],
-						cluster = byteOf(clusters[step] + at),
+						cluster = byteOf(sources[step] + at),
 						x = x + trailing + offsets[step].du * scale,
 						y = -offsets[step].dv * scale,
 						advance = advances[step] * scale,
@@ -1417,7 +1444,7 @@ function win32.shape(face, text, pixelHeight, _opts)
 				for step = 0, shaped[0] - 1 do
 					glyphs[#glyphs + 1] = {
 						glyph = out[step],
-						cluster = byteOf(clusters[step] + at),
+						cluster = byteOf(sources[step] + at),
 						x = x + offsets[step].du * scale,
 						y = -offsets[step].dv * scale,
 						advance = advances[step] * scale,

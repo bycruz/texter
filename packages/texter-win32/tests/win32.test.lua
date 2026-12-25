@@ -241,6 +241,30 @@ test.skipIf(not ok or fontPath == nil)("shapes a line into the glyphs it is draw
 	test.truthy(math.abs(line.width - pen) < 1.5, "and the line is as wide as its glyphs put together")
 end)
 
+test.skipIf(not ok)("counts a glyph from its letter, also where a letter is several glyphs or shares one", function()
+	-- Arabic and hebrew with marks, a latin letter with one, and a line of both directions.
+	local lines = { "\u{645}\u{631}\u{62D}\u{628}\u{627}", "\u{628}\u{64E}\u{62A}\u{64F}\u{644}\u{627}", "\u{5D1}\u{5BC}\u{5D0}", "e\u{301}a", "ab \u{628}\u{62A} cd" }
+
+	for _, path in ipairs(FONTS) do
+		local made, face = pcall(win32.face, path, 0)
+
+		for _, text in ipairs(made and face and lines or {}) do
+			---@cast face texter.win32.Face
+			local line = win32.shape(face, text, 24)
+			local isSeen = {}
+
+			for index, glyph in ipairs(line.glyphs) do
+				local byte = text:byte(glyph.cluster + 1)
+				local where = string.format("%s, glyph %d of %q: %d", path, index, text, glyph.cluster)
+				test.truthy(byte ~= nil and (byte < 0x80 or byte >= 0xC0), where .. " is where a character starts")
+				isSeen[glyph.cluster] = true
+			end
+			test.truthy(isSeen[0], "the first letter is drawn")
+			if line.rtl then test.equal(line.glyphs[#line.glyphs].cluster, 0, "from the right end of the line: " .. path) end
+		end
+	end
+end)
+
 test.skipIf(not ok or fontPath == nil)("shapes a line at the size it is asked for, after another size", function()
 	-- One face is one file at every size it is read at, which is what a screen of a heading and a
 	-- paragraph is drawn from: what Uniscribe keeps of a font is kept per font, and a cache kept
